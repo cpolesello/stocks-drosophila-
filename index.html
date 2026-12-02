@@ -133,7 +133,7 @@ const firebaseConfig = {
   measurementId: "G-5PM3ZGPJ2H"
 };
 
-const COLUMNS = ["Name","Gene","Category","Genotype","Chr","Sources","Comments","Location","Refs","Ref_DOI","state"];
+const COLUMNS = ["Name","Gene","Symbol,"Category","Genotype","Chr","Sources","Comments","Location","Refs","Ref_DOI","state"];
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const auth = getAuth(app);
