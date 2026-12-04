@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🪰 Stocks Drosophila — Cedric Polesello</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f5f5f7; color: #1d1d1f; min-height: 100vh; }
+  .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
+  h1 { font-size: 1.5rem; font-weight: 700; }
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 15px; align-items: center; }
+  input[type="search"], select { padding: 8px 12px; border: 1px solid #d2d2d7; border-radius: 8px; font-size: 0.9rem; background: #fff; }
+  input[type="search"] { min-width: 250px; }
+  button { padding: 8px 16px; border: none; border-radius: 8px; font-size: 0.9rem; cursor: pointer; background: #0071e3; color: #fff; }
+  button:hover { background: #0077ed; }
+  button.secondary { background: #e8e8ed; color: #1d1d1f; }
+  button.secondary:hover { background: #dcdce1; }
+  button.danger { background: #ff3b30; padding: 4px 10px; font-size: 0.8rem; }
+  .table-wrapper { overflow: auto; max-height: calc(100vh - 220px); border-radius: 12px; }
+  table { width: auto; min-width: 100%; border-collapse: collapse; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #e8e8ed; font-size: 0.85rem; }
+  th { background: #f5f5f7; font-weight: 600; position: sticky; top: 0; cursor: pointer; user-select: none; white-space: nowrap; }
+  th:hover { background: #e8e8ed; }
+  tr:hover td { background: #f9f9fb; }
+  /* Colonnes clés en évidence (fond bleu clair) */
+  th.key-col, td.key-col { background: #dce9fd; font-weight: 600; }
+  th.key-col.name-col, td.key-col.name-col { position: sticky; left: 0; z-index: 5; background: #c5d9fb; }
+  th.key-col.symbol-col, td.key-col.symbol-col { position: sticky; left: 88px; z-index: 4; }
+  /* Largeurs adaptées au contenu par colonne */
+  td input { border: 1px solid transparent; background: transparent; padding: 4px 6px; font-size: 0.85rem; width: 100%; border-radius: 4px; box-sizing: border-box; }
+  td.col-Name input { width: 72px; font-weight: 600; }
+  td.col-Symbol input { width: 62px; font-weight: 600; }
+  td.col-Gene input { width: 95px; }
+  td.col-Genotype input { width: 300px; }
+  td.col-Category input { width: 80px; }
+  td.col-Chr input { width: 36px; }
+  td.col-Sources input { width: 85px; }
+  td.col-Comments input { width: 140px; }
+  td.col-Location input { width: 60px; }
+  td.col-Refs input { width: 110px; }
+  td.col-Ref_DOI input { width: 120px; }
+  td.col-state input { width: 58px; }
+  td.col-Actions input { width: 40px; }
+  td input:focus { border-color: #0071e3; background: #fff; outline: none; }
+  td input[readonly] { color: #555; cursor: default; }
+  tr:hover td input[readonly] { background: transparent; }
+  button.icon-btn { padding: 8px 12px; font-size: 1rem; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .state-OK { color: #34c759; font-weight: 600; }
+  .state-Lost { color: #ff3b30; font-weight: 600; }
+  .state-Order { color: #ff9500; font-weight: 600; }
+  .login-box { max-width: 400px; margin: 100px auto; text-align: center; background: #fff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+  .login-box p { color: #86868b; margin-bottom: 25px; }
+  .loading { text-align: center; padding: 60px; color: #86868b; }
+  .stats { color: #86868b; font-size: 0.85rem; margin-bottom: 10px; }
+  #importMsg { margin-bottom: 10px; font-size: 0.85rem; color: #34c759; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDocs, query, orderBy } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+// ===== CONFIG FIREBASE =====
+const firebaseConfig = {
+  apiKey: "AIzaSyCBDSr_crY_8XzQPm2fr4DfFTuQ2Q9dSXg",
+  authDomain: "drosostockscpv1.firebaseapp.com",
+  projectId: "drosostockscpv1",
+  storageBucket: "drosostockscpv1.firebasestorage.app",
+  messagingSenderId: "200703310631",
+  appId: "1:200703310631:web:ae1298066f41a6cf6dc702",
+  measurementId: "G-5PM3ZGPJ2H"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const googleProvider = new GoogleAuthProvider();
+
+// ===== COLONNES =====
+const COLUMNS = ["Name","Symbol","Gene","Genotype","Category","Chr","Sources","Comments","Location","Refs","Ref_DOI","state"]; // toutes les colonnes (export CSV)
+const DISPLAY_COLUMNS = COLUMNS.filter(c => c !== "Refs" && c !== "Ref_DOI"); // colonnes affichées (sans Refs/Ref_DOI)
+const KEY_COLS = ["Name","Symbol","Gene","Genotype"]; // colonnes importantes en premier, mises en évidence
+
+// ===== ÉTAT =====
+let stocks = [];
+let search = "";
+let stateFilter = "";
+let sortCol = "Name";
+let sortAsc = true;
+let currentUser = null;
+let editMode = false; // mode édition verrouillé par défaut
+
+// ===== RENDU =====
+function stateClass(s) {
+  const v = String(s||"").toLowerCase();
+  if (v.includes("ok")) return "state-OK";
+  if (v.includes("lost")) return "state-Lost";
+  if (v.includes("order")) return "state-Order";
+  return "";
+}
+
+function getFiltered() {
+  return stocks
+    .filter(s => {
+      if (search && !Object.values(s).some(v => String(v||"").toLowerCase().includes(search.toLowerCase()))) return false;
+      if (stateFilter && !String(s.state||"").toLowerCase().includes(stateFilter.toLowerCase())) return false;
+      return true;
+    })
+    .sort((a,b) => {
+      const va = String(a[sortCol]||"").toLowerCase();
+      const vb = String(b[sortCol]||"").toLowerCase();
+      return sortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+    });
+}
+
+function renderTable() {
+  // Ne re-rend que le tbody + stats, pas le toolbar (pour garder le focus)
+  const filtered = getFiltered();
+  const tbody = document.querySelector("tbody");
+  if (!tbody) return;
+  tbody.innerHTML = filtered.map(s => `<tr>
+    ${DISPLAY_COLUMNS.map(c => `<td class="col-${c} ${KEY_COLS.includes(c)?"key-col":""} ${c==="Name"?"name-col":c==="Symbol"?"symbol-col":""} ${c==="state"?stateClass(s[c]):""}"><input type="text" value="${String(s[c]||"").replace(/"/g,"&quot;")}" ${!editMode ? 'readonly' : ''} onblur="window._edit('${s.id}','${c}',this.value)" onkeydown="if(event.key==='Enter')this.blur()"></td>`).join("")}
+    <td><button class="danger" ${!editMode?"disabled":""} onclick="window._del('${s.id}')">🗑</button></td>
+  </tr>`).join("");
+  const stats = document.querySelector(".stats");
+  if (stats) stats.textContent = `${filtered.length} souche${filtered.length>1?"s":""} affichée${filtered.length>1?"s":""}`;
+  // Mettre à jour les flèches de tri dans le thead
+  document.querySelectorAll("th[data-col]").forEach(th => {
+    const c = th.getAttribute("data-col");
+    th.textContent = c + (sortCol===c ? (sortAsc?" ▲":" ▼") : "");
+  });
+}
+
+function render() {
+  const el = document.getElementById("app");
+  if (!currentUser) {
+    el.innerHTML = `
+      <div class="login-box">
+        <h1>🪰 Stocks Drosophila</h1>
+        <p>Gestion de tes stocks, synchro temps réel Mac ↔ téléphone</p>
+        <button onclick="window._login()" style="font-size:1rem;padding:12px 24px;">Se connecter avec Google</button>
+        <p id="loginError" style="color:#ff3b30;margin-top:15px;font-size:0.85rem;"></p>
+      </div>`;
+    return;
+  }
+
+  el.innerHTML = `
+    <div class="container">
+      <header>
+        <h1>🪰 Stocks Drosophila</h1>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <span style="font-size:0.85rem;color:#86868b;">${currentUser.email}</span>
+          <button class="secondary" onclick="window._logout()">Déconnexion</button>
+        </div>
+      </header>
+      <div class="toolbar">
+        <input id="searchInput" type="search" placeholder="🔍 Rechercher…" value="${search}" oninput="window._setSearch(this.value)">
+        <select id="stateSelect" onchange="window._setStateFilter(this.value)">
+          <option value="" ${stateFilter===""?"selected":""}>Tous les états</option>
+          <option value="OK" ${stateFilter==="OK"?"selected":""}>OK</option>
+          <option value="Lost" ${stateFilter==="Lost"?"selected":""}>Lost</option>
+          <option value="Order" ${stateFilter==="Order"?"selected":""}>Order</option>
+        </select>
+        <button class="secondary icon-btn" title="Import CSV" onclick="document.getElementById('csvInput').click()">📥</button>
+        <input id="csvInput" type="file" accept=".csv" style="display:none" onchange="window._importCSV(event)">
+        <button class="secondary icon-btn" title="Export CSV" onclick="window._exportCSV()">📤</button>
+        <button id="editToggle" class="${editMode?"":"secondary"}" onclick="window._toggleEdit()">${editMode?"🔓 Verrouiller":"✏️ Éditer"}</button>
+        <button ${!editMode?"disabled":""} onclick="window._add()">+ Ajouter</button>
+      </div>
+      <div id="importMsg"></div>
+      <div class="stats"></div>
+      <div class="table-wrapper">
+        <table>
+          <thead><tr>
+            ${DISPLAY_COLUMNS.map(c => `<th data-col="${c}" class="${KEY_COLS.includes(c)?"key-col":""} ${c==="Name"?"name-col":c==="Symbol"?"symbol-col":""}" onclick="window._sort('${c}')">${c} ${sortCol===c?(sortAsc?"▲":"▼"):""}</th>`).join("")}
+            <th>Actions</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>`;
+  renderTable();
+}
+
+// ===== ACTIONS =====
+window._login = async () => {
+  try { await signInWithPopup(auth, googleProvider); }
+  catch(e) {
+    if (e.code === "auth/unauthorized-domain")
+      document.getElementById("loginError").textContent = "Domaine non autorisé dans Firebase Authorized domains.";
+    else if (e.code !== "auth/popup-closed-by-user")
+      document.getElementById("loginError").textContent = e.message;
+  }
+};
+window._logout = () => signOut(auth);
+window._setSearch = v => { search = v; renderTable(); };
+window._setStateFilter = v => { stateFilter = v; renderTable(); };
+window._sort = c => { if (sortCol===c) sortAsc=!sortAsc; else { sortCol=c; sortAsc=true; } renderTable(); };
+window._toggleEdit = () => { editMode = !editMode; render(); };
+window._edit = async (id, col, val) => { await updateDoc(doc(db,"stocks",id), { [col]: val }); };
+window._del = async id => { if (confirm("Supprimer cette souche ?")) await deleteDoc(doc(db,"stocks",id)); };
+window._add = async () => {
+  const name = prompt("Nom de la nouvelle souche (Name) :");
+  if (name) await addDoc(collection(db,"stocks"), { Name: name, state: "OK" });
+};
+window._exportCSV = () => {
+  const escape = v => { const s = String(v??""); return (s.includes(";")||s.includes('"')||s.includes("\n")) ? `"${s.replace(/"/g,'""')}"` : s; };
+  const csv = COLUMNS.join(";") + "\n" + stocks.map(s => COLUMNS.map(c => escape(s[c])).join(";")).join("\n") + "\n";
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "stocks-drosophila-export.csv";
+  a.click();
+};
+// Parser CSV robuste : gère les guillemets, les retours à la ligne dans les champs, et les deux séparateurs
+function parseCSVFull(text) {
+  const rows = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+  let sep = null;
+  let i = 0;
+  // Détecter le séparateur sur le premier champ
+  while (i < text.length && sep === null) {
+    if (text[i] === ';' || text[i] === ',') sep = text[i];
+    i++;
+  }
+  if (sep === null) sep = ";";
+  i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (text[i+1] === '"') { field += '"'; i += 2; continue; }
+        inQuotes = false; i++; continue;
+      }
+      field += c; i++; continue;
+    }
+    if (c === '"') { inQuotes = true; i++; continue; }
+    if (c === sep) { row.push(field); field = ""; i++; continue; }
+    if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i+1] === '\n') i++;
+      row.push(field); field = "";
+      if (row.length > 1 || row[0] !== "") rows.push(row);
+      row = [];
+      i++; continue;
+    }
+    field += c; i++;
+  }
+  if (field !== "" || row.length > 0) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+window._importCSV = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const msg = document.getElementById("importMsg");
+  msg.textContent = "Import en cours…";
+  const text = await file.text();
+  const rows = parseCSVFull(text);
+  if (rows.length < 2) { msg.textContent = "CSV vide."; return; }
+  const headers = rows[0].map(h => h.trim());
+  const snap = await getDocs(collection(db,"stocks"));
+  // Map Name -> doc ref pour pouvoir mettre à jour les existants
+  const existingMap = new Map();
+  snap.docs.forEach(d => existingMap.set(String(d.data().Name||"").toLowerCase().trim(), { id: d.id, data: d.data() }));
+  let added = 0, updated = 0, skipped = 0;
+  for (let i = 1; i < rows.length; i++) {
+    const vals = rows[i];
+    const obj = {};
+    headers.forEach((h, idx) => { obj[h] = (vals[idx] ?? "").trim(); });
+    const name = String(obj.Name||"").trim();
+    if (!name) { skipped++; continue; }
+    const key = name.toLowerCase();
+    if (existingMap.has(key)) {
+      // Mise à jour : fusionner les nouveaux champs non vides sur l'existant
+      const existing = existingMap.get(key);
+      const updates = {};
+      let hasUpdate = false;
+      for (const [k, v] of Object.entries(obj)) {
+        if (v !== "" && String(existing.data[k] ?? "") !== v) {
+          updates[k] = v;
+          hasUpdate = true;
+        }
+      }
+      if (hasUpdate) {
+        await updateDoc(doc(db, "stocks", existing.id), updates);
+        updated++;
+      } else {
+        skipped++;
+      }
+      continue;
+    }
+    await addDoc(collection(db, "stocks"), obj);
+    existingMap.set(key, { id: null, data: obj });
+    added++;
+  }
+  msg.textContent = `✅ ${added} ajoutées, ${updated} mises à jour, ${skipped} sans changement sur ${rows.length-1} lignes`;
+  e.target.value = "";
+  setTimeout(() => msg.textContent = "", 8000);
+};
+
+// ===== AUTH + TEMPS RÉEL =====
+onAuthStateChanged(auth, user => {
+  currentUser = user;
+  if (user) {
+    const q = query(collection(db,"stocks"), orderBy("Name","asc"));
+    onSnapshot(q, snap => {
+      stocks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      render();
+    });
+  } else {
+    stocks = [];
+    render();
+  }
+});
+</script>
+</body>
+</html>
